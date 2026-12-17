@@ -4,7 +4,14 @@ using UnityEngine;
 
 public partial class AKSharedHold {
     static AKSharedHold owner;
-    Rect box=new Rect(60,60,780,584);
+    static Rect box=new Rect(60,60,780,584);
+    static float zoom=1;
+    float scale, startScale;
+    Vector2 dragStart;
+    bool resizing, rulesTab, receive, send;
+    string capText="",floorText="0",spaceText="0",dumpText="";
+    double pending;
+    int gripId;
     Vector2 scroll;
     string query="",amount="0",message="";
     int selected;
@@ -17,7 +24,7 @@ public partial class AKSharedHold {
     public void Manage(){
         if(owner==this){ClosePanel();return;}
         if(owner)owner.ClosePanel();
-        owner=this;query="";onlyStock=false;budget=false;
+        owner=this;rulesTab=false;query="";onlyStock=false;budget=false;
         scroll=Vector2.zero;
         if(cargo.Count>0)SelectRow(0);
     }
@@ -25,7 +32,10 @@ public partial class AKSharedHold {
         selected=i;var r=cargo[i];
         if(!(r.info.unitCost>0))budget=false;
         amount=(r.amount*(budget?r.info.unitCost:1d)).ToString("R",CultureInfo.InvariantCulture);
-        message="";
+        var rule=hold.Slots[i];
+        receive=rule.Input;send=rule.Output;
+        capText=Hold.Format(rule.Cap);floorText=Hold.Format(rule.Floor);spaceText=Hold.Format(rule.Reserve);
+        pending=0;dumpText="";message="";
     }
     void Lock(bool on){
         if(locked==on)return;
@@ -33,19 +43,23 @@ public partial class AKSharedHold {
         if(on)InputLockManager.SetControlLock(HighLogic.LoadedSceneIsEditor?ControlTypes.EDITOR_LOCK:ControlTypes.CAMERACONTROLS,LockKey);
         else InputLockManager.RemoveControlLock(LockKey);
     }
-    void ClosePanel(){if(owner==this){owner=null;Lock(false);}}
+    void ClosePanel(){if(owner==this){owner=null;resizing=false;pending=0;Lock(false);}}
     void OnDisable(){ClosePanel();}
     void OnGUI(){
         if(owner!=this)return;
-        if(!adaptive || !ready || cargo.Count==0 || (HighLogic.LoadedSceneIsFlight && vessel!=FlightGlobals.ActiveVessel)){ClosePanel();return;}
+        if(!adaptive || !ready || selected>=cargo.Count || (HighLogic.LoadedSceneIsFlight && vessel!=FlightGlobals.ActiveVessel)){ClosePanel();return;}
         var skin=GUI.skin;var matrix=GUI.matrix;GUI.skin=HighLogic.Skin;
         try{
-            float scale=Mathf.Min(1f,Screen.width/780f,Screen.height/584f);
+            float fit=Mathf.Min(Screen.width/780f,Screen.height/584f);
+            scale=Mathf.Min(zoom,fit);
             GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
             box.x=Mathf.Clamp(box.x,0,Mathf.Max(0,Screen.width/scale-box.width));
             box.y=Mathf.Clamp(box.y,0,Mathf.Max(0,Screen.height/scale-box.height));
-            Lock(box.Contains(Event.current.mousePosition) || (HighLogic.LoadedSceneIsEditor && (GUI.GetNameOfFocusedControl()??"").StartsWith("ak_")));
-            box=GUI.Window(GetInstanceID(),box,Draw,"",GUIStyle.none);
+            Lock(resizing || box.Contains(Event.current.mousePosition) || (GUI.GetNameOfFocusedControl()??"").StartsWith("ak_"));
+            var rect=GUI.Window(GetInstanceID(),box,Draw,"",GUIStyle.none);
+            float applied=Mathf.Min(zoom,fit);
+            box.x=rect.x*scale/applied;
+            box.y=rect.y*scale/applied;
         }finally{GUI.skin=skin;GUI.matrix=matrix;}
     }
     static void Fill(float x,float y,float w,float h,Color color){
@@ -67,9 +81,12 @@ public partial class AKSharedHold {
     }
     void Draw(int id){
         bool editor=HighLogic.LoadedSceneIsEditor;
+        gripId=GUIUtility.GetControlID(39841,FocusType.Passive,new Rect(748,552,32,32));
         Fill(0,0,780,584,Dark);Fill(0,0,780,43,Panel);
         Label(16,9,160,"自适应集装箱",Mint,18);
-        Label(170,9,514,part.partInfo.title,Ink,16);
+        Label(170,9,294,part.partInfo.title,Ink,16);
+        if(Btn(475,8,105,editor?"装载货物":"库存 / 排放",!rulesTab) && rulesTab){rulesTab=false;SelectRow(selected);GUI.FocusControl(null);}
+        if(Btn(585,8,105,"收发规则",rulesTab) && !rulesTab){rulesTab=true;SelectRow(selected);GUI.FocusControl(null);}
         if(Btn(707,8,56,"关闭"))ClosePanel();
         Label(16,49,325,"已用  "+Num(hold.Used)+" / "+capacityLitres.ToString("N0")+" L",Ink,16);
         Label(345,49,175,"货重  "+mass.ToString("N3")+" t",Soft);
@@ -95,7 +112,9 @@ public partial class AKSharedHold {
             var line=new Rect(0,y,616,31);
             if(sel || line.Contains(Event.current.mousePosition))Fill(0,y,720,31,sel?Blue:Panel);
             if(sel)Fill(0,y,3,31,Mint);
-            Label(9,y+3,264,r.info.displayName+"   "+r.resourceName,sel?Mint:Ink);
+            var rule=hold.Slots[i];
+            string tag=(!rule.Input?"禁收 ":"")+(!rule.Output?"禁出 ":"")+(rule.Reserve>0 || rule.Floor>0 || !double.IsInfinity(rule.Cap)?"限 ":"");
+            Label(9,y+3,262,tag+r.info.displayName+"  "+r.resourceName,tag!=""?Gold:sel?Mint:Ink);
             Label(272,y+3,124,Num(r.amount),r.amount>0?Ink:Soft,14,true);
             Label(398,y+3,112,Num(r.maxAmount-r.amount),Soft,14,true);
             Label(514,y+3,93,r.info.unitCost.ToString("0.####"),Gold,14,true);
@@ -110,13 +129,117 @@ public partial class AKSharedHold {
         var item=cargo[selected];
         Label(28,405,352,item.info.displayName+"   "+item.resourceName,Mint,16);
         Label(384,405,365,item.info.volume+" L / 单位     单价 "+item.info.unitCost.ToString("0.######")+"     上限 "+Num(item.maxAmount),Ink,14,true);
-        if(editor)Edit(item);
-        else{
-            Label(28,445,710,"目前装载 "+Num(item.amount)+" 单位     占用 "+Num(item.amount*item.info.volume)+" L     货值 "+Num(item.amount*item.info.unitCost),Ink,16);
-            Label(28,489,702,"点「显示」可在零件菜单中转运该资源。锁定可暂停常规资源流动。",Soft);
-            Label(28,523,706,"所有货种共享剩余空间，各行的可装数量不能相加。",Soft);
+        if(rulesTab)Rules(item);
+        else if(editor)Edit(item);
+        else Flight(item);
+        ResizeGrip();
+        GUI.DragWindow(new Rect(0,0,468,43));
+    }
+    void ResizeGrip(){
+        var e=Event.current;
+        Rect area=new Rect(748,552,32,32);
+        bool hover=area.Contains(e.mousePosition);
+        for(int i=0;i<3;i++)for(int j=0;j<=i;j++)
+            Fill(772-6*j,576-6*(i-j),4,4,hover||resizing?Gold:Mint);
+        if(hover || resizing){Fill(470,552,277,32,Dark);Label(482,553,260,Mathf.RoundToInt(scale*100)+"%   拖动缩放 · 双击复原",Mint,13,true);}
+        if(e.type==EventType.MouseDown && e.button==0 && hover){
+            GUI.FocusControl(null);
+            if(e.clickCount==2){zoom=1;resizing=false;GUIUtility.hotControl=0;}
+            else{
+                GUIUtility.hotControl=gripId;
+                resizing=true;startScale=scale;dragStart=Input.mousePosition;
+            }
+            e.Use();
         }
-        GUI.DragWindow(new Rect(0,0,690,43));
+        if(!resizing)return;
+        if(e.rawType==EventType.MouseUp || e.type==EventType.Ignore || !Input.GetMouseButton(0)){
+            resizing=false;
+            if(GUIUtility.hotControl==gripId)GUIUtility.hotControl=0;
+            if(e.type==EventType.MouseUp)e.Use();
+        }else if(e.type==EventType.MouseDrag){
+            Vector2 delta=(Vector2)Input.mousePosition-dragStart;
+            float dx=delta.x/780f,dy=-delta.y/584f;
+            float max=Mathf.Min((Screen.width-box.x*scale)/780f,(Screen.height-box.y*scale)/584f);
+            zoom=Mathf.Clamp(startScale+(Mathf.Abs(dx)>Mathf.Abs(dy)?dx:dy),Mathf.Min(.65f,max),max);
+            e.Use();
+        }
+    }
+    string Field(int x,int y,int width,string name,string old){
+        GUI.SetNextControlName("ak_"+name);
+        string value=GUI.TextField(new Rect(x,y,width,27),old,24);
+        if(old!=value)message="";
+        return value;
+    }
+    void Rules(PartResource item){
+        if(Btn(28,436,105,receive?"允许收货":"禁止收货",receive)){receive=!receive;message="";}
+        if(Btn(139,436,105,send?"允许出货":"禁止出货",send)){send=!send;message="";}
+        if(Btn(253,436,121,"恢复本项默认")){
+            receive=send=true;capText="";floorText=spaceText="0";message="点击保存规则生效";
+        }
+        if(Btn(391,436,164,"一键禁止新货种")){
+            int n=0;
+            foreach(var s in hold.Slots)if(s.Amount==0 && s.Input){s.Input=false;n++;}
+            SaveRules();SelectRow(selected);message="已禁止 "+n+" 种空货物收货，现有货种不变";
+        }
+        if(Btn(562,436,180,"全部货种允许收货")){
+            foreach(var s in hold.Slots)s.Input=true;
+            SaveRules();SelectRow(selected);message="已开启全部收货，原有上限和流通锁保留";
+        }
+        Label(28,474,110,"上限（单位）",Soft);capText=Field(121,473,103,"cap",capText);
+        Label(234,474,106,"保底（单位）",Soft);floorText=Field(326,473,99,"floor",floorText);
+        Label(434,474,86,"预留（L）",Soft);spaceText=Field(507,473,110,"space",spaceText);
+        if(Btn(626,473,116,"保存规则",true)){
+            double cap,floor,reserve;
+            var s=hold.Slots[selected];
+            if(!Hold.Parse(capText.Trim(),out cap) || !Hold.Parse(floorText.Trim(),out floor)
+                || !Hold.Parse(spaceText.Trim(),out reserve) || !hold.CanReserve(s,reserve)
+                || !s.Configure(receive,send,cap,floor,reserve))
+                message="检查非负数字、保底和预留不能超过上限，各项预留总和不能超过箱容";
+            else{
+                SaveRules();GUI.FocusControl(null);
+                message=!item.flowState?"规则已保存，货物仍处于锁定状态":item.amount>cap?"已保存，超限库存保留，可切到库存排放":"已保存 "+item.resourceName;
+            }
+        }
+        Label(28,507,715,"上限留空为不限。保底限制出货，预留含已有库存。剩余空位中已预留 "+Num(Math.Min(hold.Free,hold.Reserved))+" L",Soft);
+        Label(28,533,714,message!=""?message:"收发开关和数值点保存生效。批量按钮立即生效。锁定优先于收发规则。",Gold);
+    }
+    void Flight(PartResource item){
+        var s=hold.Slots[selected];
+        double available=item.flowState?s.Available:0;
+        Label(28,433,710,"现有 "+Num(item.amount)+" 单位     占用 "+Num(item.amount*s.Litres)+" L     可排 "+Num(available)+"     上限 "+(double.IsInfinity(s.Cap)?"不限":Num(s.Cap))+"     保底 "+Num(s.Floor),Ink);
+        if(pending>0){
+            Label(28,468,470,"永久排放 "+item.resourceName+" × "+Hold.Format(pending)+" ？",Gold,16);
+            if(Btn(506,466,94,"取消"))pending=0;
+            if(Btn(611,466,126,"确认永久排放")){
+                Sync();
+                if(!HighLogic.LoadedSceneIsFlight || vessel!=FlightGlobals.ActiveVessel || vessel.packed ||
+                   part.Resources[item.resourceName]!=item || !item.flowState || !s.CanDump(pending))
+                    message="排放已取消，请检查库存、锁定及时间加速";
+                else{
+                    item.amount-=pending;
+                    Changed();message="已排放 "+item.resourceName+" × "+Hold.Format(pending);
+                    dumpText="";
+                }
+                pending=0;
+            }
+        }else{
+            Label(28,467,86,"排放数量",Soft);
+            dumpText=Field(108,466,150,"dump",dumpText);
+            if(Btn(268,466,70,"一半"))dumpText=Hold.Format(available/2);
+            if(Btn(345,466,103,"全部可排"))dumpText=Hold.Format(available);
+            if(Btn(455,466,128,"仅超出上限"))dumpText=Hold.Format(Math.Min(available,Math.Max(0,s.Amount-s.Cap)));
+            if(Btn(607,466,130,"预览排放")){
+                double qty;
+                if(!Hold.Parse(dumpText.Trim(),out qty) || !s.CanDump(qty) || !item.flowState)
+                    message="请输入有效排放量，检查保底、出货开关及流通锁";
+                else{pending=qty;message="";GUI.FocusControl(null);}
+            }
+        }
+        double preview;
+        if(pending>0)preview=pending;
+        else if(!Hold.Parse(dumpText.Trim(),out preview) || !s.CanDump(preview))preview=0;
+        Label(28,502,715,preview>0?"预计释放 "+Num(preview*s.Litres)+" L     减重 "+(preview*item.info.density).ToString("N3")+" t     剩余 "+Num(item.amount-preview)+" 单位":"点「显示」可在零件菜单转运。点「收发规则」设置上限和保底。",Soft);
+        Label(28,530,714,message!=""?message:pending>0?"排放无法撤销，只影响本箱选定的货物。":"排放前建议先限制收货，避免自动补满。",Gold);
     }
     bool Matches(PartResource r){
         return (!onlyStock || r.amount>0) && (query.Length==0 || (r.info.displayName+" "+r.resourceName).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0);

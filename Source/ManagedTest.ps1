@@ -59,7 +59,16 @@ $sync.Invoke($module,$null)
 if($cargo[2].maxAmount -ne 500 -or $ec.amount -ne 732 -or $ec.maxAmount -ne 1000){throw "battery"}
 'PASS battery isolation'
 'PASS KSP PartResourceList, compiled AKSharedHold.Sync and EL container setter (manual sync)'
-
-
-
-
+$rule=$slots[1]
+$configure=$rule.GetType().GetMethod('Configure',$flags)
+if(!$configure.Invoke($rule,@($true,$true,50.0,10.0,0.0))){throw 'configure'}
+$sync.Invoke($module,$null)
+if($cargo[1].amount -ne 100 -or $cargo[1].maxAmount -ne 100){throw 'preserve excess'}
+$cargo[1].amount=25
+$sync.Invoke($module,$null)
+if($cargo[1].maxAmount -ne 50){throw 'cap'}
+if($rule.GetType().GetMethod('Clamp',$flags).Invoke($rule,@(-20.0)) -ne -15){throw 'floor'}
+if(!$configure.Invoke($rule,@($false,$true,50.0,10.0,0.0))){throw 'deny'}
+$sync.Invoke($module,$null)
+if($cargo[1].maxAmount -ne 25 -or $cargo[2].maxAmount -ne 875){throw 'selective input'}
+'PASS KSP ore cap, floor, inbound block, preserved excess and shared space'

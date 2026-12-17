@@ -3,7 +3,39 @@ class Tests {
     static void Eq(double a,double b){
         if(!(Math.Abs(a-b)<1e-7))throw new Exception(a+" != "+b);
     }
+    static void Require(bool ok){if(!ok)throw new Exception("rule failed");}
+    static void TestRules(){
+        var h=new Hold();
+        var ore=new Hold.Slot(5){Amount=2529.9065784709796};
+        var fert=new Hold.Slot(1);
+        var other=new Hold.Slot(1){Amount=2289.9402410665723};
+        h.Slots.Add(ore);h.Slots.Add(fert);h.Slots.Add(other);
+        h.Balance(15000,false);Eq(h.Free,60.52686657853);
+        Require(ore.Configure(true,true,500,100,0));
+        h.Balance(15000,false);Eq(ore.Limit,ore.Amount);Eq(ore.Clamp(1),0);
+        double excess=ore.Amount-ore.Cap;
+        Require(ore.CanDump(excess));Require(!ore.CanDump(ore.Amount));Require(!ore.CanDump(double.NaN));
+        ore.Amount-=excess;h.Balance(15000,false);Eq(ore.Amount,500);Eq(ore.Clamp(-999),-400);
+        Eq(ore.ClampAt(-50,120),-20);
+        Require(fert.Configure(true,true,2000,0,2000));
+        h.Balance(15000,false);Eq(other.Limit,10500);Eq(fert.Limit,2000);
+        Require(!h.CanReserve(other,13001));Require(h.CanReserve(other,13000));
+        fert.Amount=1200;h.Balance(15000,false);Eq(other.Limit,10500);
+        ore.Amount=300;ore.Input=false;h.Balance(15000,false);
+        Eq(ore.Clamp(15),0);Eq(ore.Clamp(-1000),-200);
+        ore.Input=true;ore.Output=false;h.Balance(15000,false);
+        Eq(ore.Clamp(300),200);Eq(ore.Clamp(-300),0);Require(!ore.CanDump(1));
+        var copy=new Hold.Slot(5);
+        Require(copy.Load(ore.Save("Ore").Split(':')) && !copy.Output && copy.Input);
+        Eq(copy.Cap,500);Eq(copy.Floor,100);
+        Require(!copy.Configure(true,true,10,11,0));Require(!copy.Configure(true,true,10,0,51));
+        Require(!copy.Load("Ore:1:1:NaN:0:0".Split(':')));
+        Require(copy.Load("Ore:0:1::0:0".Split(':')) && double.IsInfinity(copy.Cap));
+        Require(!copy.Input && copy.Output);
+        Console.WriteLine("PASS lunar base inventory, dump protection, caps, floors, reservation, flow, persistence");
+    }
     static void Main(){
+        TestRules();
         Eq(Hold.Target(1500,1,2500),1500);
         Eq(Hold.Target(600,2.5,400),240);
         Eq(Hold.Target(600,2.5,110),110);
@@ -39,4 +71,3 @@ class Tests {
         Console.WriteLine("PASS budget, shared volume, partial loads, shrink, unknown, KER_Crate, 100000 transfers");
     }
 }
-

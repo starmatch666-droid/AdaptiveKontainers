@@ -8,6 +8,7 @@ public partial class AKSharedHold : PartModule, IPartCostModifier {
     [KSPField] public double capacityLitres;
     [KSPField(isPersistant=true)] public bool adaptive;
     [KSPField(isPersistant=true)] public string previous = "";
+    [KSPField(isPersistant=true)] public string cargoRules = "";
     [KSPField(guiActive=true,guiActiveEditor=true,guiName="货箱")] public string status="固定模式";
     internal static readonly Dictionary<Part,AKSharedHold> Live=new Dictionary<Part,AKSharedHold>();
     void OnDestroy(){if(!ReferenceEquals(part,null))Live.Remove(part); ClosePanel();}
@@ -55,9 +56,27 @@ public partial class AKSharedHold : PartModule, IPartCostModifier {
             cargo.Add(r);
             hold.Slots.Add(new Hold.Slot(d.volume));
         }
+        foreach(string line in cargoRules.Split('|')){
+            var f=line.Split(':');
+            int i=cargo.FindIndex(r=>r.resourceName==f[0]);
+            if(i>=0 && !hold.Slots[i].Load(f))Debug.LogWarning("[AdaptiveKontainers] Invalid rule "+line);
+        }
         Sync();
         Summary();
         Debug.Log("[AdaptiveKontainers] "+part.name+" "+cargo.Count+" resources, "+status);
+    }
+    void SaveRules(){
+        var rules=new List<string>();
+        for(int i=0;i<cargo.Count;i++){
+            var line=hold.Slots[i].Save(cargo[i].resourceName);
+            if(line.Length>0)rules.Add(line);
+        }
+        cargoRules=string.Join("|",rules.ToArray());
+        Changed();
+    }
+    internal Hold.Slot FindSlot(PartResource r){
+        int i=cargo.IndexOf(r);
+        return i<0?null:hold.Slots[i];
     }
     internal void Sync(){
         if(!ready || !adaptive || busy)return;
@@ -152,7 +171,3 @@ public partial class AKSharedHold : PartModule, IPartCostModifier {
     }
     public ModifierChangeWhen GetModuleCostChangeWhen(){return ModifierChangeWhen.CONSTANTLY;}
 }
-
-
-
-

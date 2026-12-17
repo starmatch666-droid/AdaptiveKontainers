@@ -1,5 +1,17 @@
 # Adaptive Kontainers / 自适应集装箱
 
+## v0.3.0
+
+Drag the bottom-right grip to scale the panel. Double-click to reset. Per-resource input and output permissions, caps, protected stock and reserved volume are saved per hold. Flight dumping requires a preview and confirmation. Third-party direct writes and unloaded background simulation may bypass these rules.
+
+右键自适应箱打开「管理货物」。拖动右下角点阵等比缩放，双击恢复。拖动标题左侧移动窗口。位置与缩放在本次游戏中共享。
+
+- 选择货种，打开「收发规则」，设置收货、出货、上限、保底、预留，再点「保存规则」。上限留空不限，填 0 禁止新增。上限和保底按单位，预留按升，包含已装部分。降低上限保留已有货物。原版锁定优先于收发规则。
+- 「一键禁止新货种」立即禁止当前库存为零的货种收货。「全部货种允许收货」重开所有输入，保留上限、保底和流通锁。
+- 飞行中进入「库存 / 排放」，输入数量或选「仅超出上限」，点「预览排放」，核对货名和数量后确认。排放只影响本箱可出货量，无法撤销。请先退出时间加速。
+- 例如将 Ore 上限设为 500，保底 0，允许收发并保存。将 Fertilizer 预留设为 2000 L，可在有空位时为肥料留下空间。预留不会挤掉已有货物。
+- 规则覆盖常规 Part.TransferResource 路径。EL 适配和实际游戏内界面待验证。直接改写库存的第三方工具及后台模拟可能绕过限制。
+
 ## English
 
 Mix dry resources in one shared volume across 15 USI and Karibou cargo parts. Released volume becomes available to any supported cargo. An editor slider sets a target quantity or budget. The UI is in Simplified Chinese.
@@ -53,4 +65,5 @@ Source/build.ps1 可重编译。Source/Test.cs 与 Hold.cs 一起编译为独立
 
 | ZIP | SHA-256 |
 | --- | --- |
-| [AdaptiveKontainers](https://github.com/starmatch666-droid/AdaptiveKontainers/releases/download/v0.2.0/AdaptiveKontainers-v0.2.0.zip) | `6622f4625dc4858844bf3d74e47d22ff2729c9b11c90424a8e0cf1bdf1241a57` |
+| [v0.3.0](https://github.com/starmatch666-droid/AdaptiveKontainers/releases/download/v0.3.0/AdaptiveKontainers-v0.3.0.zip) | `07e5ccb673f3bdd6140b81db8802156b71064703488f9affe4fadd6d45d1f550` |
+| [v0.2.0](https://github.com/starmatch666-droid/AdaptiveKontainers/releases/download/v0.2.0/AdaptiveKontainers-v0.2.0.zip) | `6622f4625dc4858844bf3d74e47d22ff2729c9b11c90424a8e0cf1bdf1241a57` |
